@@ -1,5 +1,6 @@
 import numpy as np
 from .xmax import XmaxSimple
+from .xmax import xmax_model as build_xmax_model
 from .xmax_sys import XmaxSystematics
 
 XMAX_SYS = ("shift", "cov")
@@ -37,7 +38,7 @@ class UHECROptimizer(object):
             Energy threshold (GeV) below which bins are excluded from χ².
         norms : ndarray, optional
             Initial per-species norms.
-        xmax_model : {"epos", "sibyll", "qgsjet", "fluka"} or None
+        xmax_model : {"epos", "sibyll", "qgsjet", "fluka", "epos-lhcr", "sibyll23e", "sibyll-star"} or None
             Hadronic-interaction model for the Xmax conversion. The
             ``"fluka"`` option selects ``XmaxSimple.FLUKA`` — the
             XmaxSimple-form fit to Anatoli's per-species FLUKA shower
@@ -47,7 +48,9 @@ class UHECROptimizer(object):
             using it together with ``apply_auger_xmax_shift=True`` will
             raise (FLUKA-Xmax already absorbs the bulk of the Auger
             ΔXmax(Sibyll) shift, so an additional prior on top would
-            double-count).
+            double-count). ``"epos-lhcr"``, ``"sibyll23e"`` and
+            ``"sibyll-star"`` select :class:`xmax.XmaxSplit`; no ΔXmax
+            prior is defined for them either.
         use_corr : bool
             **Opt-in correlation-aware spectrum χ².** When True and
             ``spectrum["corr"]`` is present, the spectrum χ² becomes
@@ -87,23 +90,8 @@ class UHECROptimizer(object):
         self.xmax_sys = xmax_sys
         self.Emin = Emin
 
-        if xmax_model is None or xmax_model == "epos":
-            self.XmaxModel = XmaxSimple(model=XmaxSimple.EPOSLHC)
-            xmax_model_key = "epos"
-        elif xmax_model == "qgsjet":
-            self.XmaxModel = XmaxSimple(model=XmaxSimple.QGSJetII04)
-            xmax_model_key = "qgsjet"
-        elif xmax_model == "sibyll":
-            self.XmaxModel = XmaxSimple(model=XmaxSimple.Sibyll23)
-            xmax_model_key = "sibyll"
-        elif xmax_model == "fluka":
-            self.XmaxModel = XmaxSimple(model=XmaxSimple.FLUKA)
-            xmax_model_key = "fluka"
-        else:
-            raise ValueError(
-                "Unsupported xmax_model={!r}; choose "
-                "epos/sibyll/qgsjet/fluka".format(xmax_model)
-            )
+        xmax_model_key = xmax_model or "epos"
+        self.XmaxModel = build_xmax_model(xmax_model_key)
         self.xmax_model_key = xmax_model_key
 
         self.apply_auger_xmax_shift = bool(apply_auger_xmax_shift)
@@ -190,6 +178,7 @@ class UHECROptimizer(object):
         arr_spectrum = np.zeros((len(self.lst_res), egrid_spectrum.size))
         arr_mean_lnA = np.zeros((len(self.lst_res), egrid_xmax.size))
         arr_var_lnA = np.zeros((len(self.lst_res), egrid_xmax.size))
+        arr_f_p = np.zeros((len(self.lst_res), egrid_xmax.size))
         for idx, res in enumerate(self.lst_res):
             _, spectrum = res.get_solution_group("CR")
             _, mean_lnA, var_lnA = res.get_lnA("CR")
@@ -200,6 +189,11 @@ class UHECROptimizer(object):
             # arr_var_lnA[idx] = var_lnA
             arr_mean_lnA[idx] = np.nan_to_num(mean_lnA)
             arr_var_lnA[idx] = np.nan_to_num(var_lnA)
+            nucleons = [s for s in res.known_species if s in (2212, 2112)]
+            _, spec_p = res.get_solution_group(nucleons, epow=0, egrid=egrid_xmax)
+            _, spec_all = res.get_solution_group("CR", epow=0, egrid=egrid_xmax)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                arr_f_p[idx] = np.nan_to_num(spec_p / spec_all)
 
         self.intp_spectrum = interp1d(
             egrid_spectrum,
@@ -214,12 +208,16 @@ class UHECROptimizer(object):
         self.intp_var_lnA = interp1d(
             egrid_xmax, arr_var_lnA, axis=1, fill_value=(0.0, 0.0), bounds_error=False
         )
+        self.intp_f_p = interp1d(
+            egrid_xmax, arr_f_p, axis=1, fill_value=(0.0, 0.0), bounds_error=False
+        )
 
     def _intpolate_scipy(self, deltaE):
         self.arr_spectrum = self.intp_spectrum(self.egrid_spectrum * (1 - deltaE))
         self.arr_spec_lnA = self.intp_spectrum(self.egrid_xmax * (1 - deltaE))
         self.arr_mean_lnA = self.intp_mean_lnA(self.egrid_xmax * (1 - deltaE))
         self.arr_var_lnA = self.intp_var_lnA(self.egrid_xmax * (1 - deltaE))
+        self.arr_f_p = self.intp_f_p(self.egrid_xmax * (1 - deltaE))
 
     def compute_combined_result(self, norms, deltaE=0.0):
         self._intpolate_scipy(deltaE)
@@ -235,11 +233,13 @@ class UHECROptimizer(object):
         ).sum(axis=0) / (norms[:, np.newaxis] * self.arr_spec_lnA).sum(
             axis=0
         ) - mean_lnA**2
+        weights = norms[:, np.newaxis] * self.arr_spec_lnA
+        f_p = (weights * self.arr_f_p).sum(axis=0) / weights.sum(axis=0)
 
         self.res_spectrum = spectrum
-        self.res_xmax = self.XmaxModel.get_mean_Xmax(mean_lnA, self.egrid_xmax)
+        self.res_xmax = self.XmaxModel.get_mean_Xmax(mean_lnA, self.egrid_xmax, f_p)
         self.res_sigma_xmax, _ = np.sqrt(
-            self.XmaxModel.get_var_Xmax(mean_lnA, var_lnA, self.egrid_xmax)
+            self.XmaxModel.get_var_Xmax(mean_lnA, var_lnA, self.egrid_xmax, f_p)
         )
 
     def get_chi2_spectrum(

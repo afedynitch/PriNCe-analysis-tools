@@ -10,15 +10,16 @@ PIDS = (2212, 1000020040, 1000070140)
 THETAS = np.array([[1.0, 9.8, 0.0, 0.0, 0.2, 0.3], [1.8, 10.2, 2.0, 0.05, 0.5, 0.2]])
 
 
-def _fit(run, **kw):
+def _fit(run, xmax_model="sibyll", **kw):
     return UltraNestFractionsFit(prince_run=run, spectrum=auger2025, xmax=Xmax2026FD, xrms=XRMS2026FD,
-                                 particle_ids=PIDS, xmax_model="sibyll", use_corr=True, use_corr_residual=True,
+                                 particle_ids=PIDS, xmax_model=xmax_model, use_corr=True, use_corr_residual=True,
                                  sclass="auger-sech", max_step=5e-3, solver="trbdf2", **kw)
 
 
-@pytest.mark.parametrize("sigma_sys", ["correlated", "uncorrelated"])
-def test_batched_equals_scalar(prince_run_m14, sigma_sys):
-    fit = _fit(prince_run_m14, xmax_sys="cov", sigma_sys=sigma_sys)
+@pytest.mark.parametrize("xmax_model, sigma_sys", [("sibyll", "correlated"), ("sibyll", "uncorrelated"),
+                                                   ("epos-lhcr", "correlated")])
+def test_batched_equals_scalar(prince_run_m14, xmax_model, sigma_sys):
+    fit = _fit(prince_run_m14, xmax_model, xmax_sys="cov", sigma_sys=sigma_sys)
     assert fit.n_params == THETAS.shape[1]
     chi2_batch = -2.0 * fit.loglike(THETAS)
     opts = [opt for _, opt in fit.recompute_fit_batch(THETAS)]

@@ -82,7 +82,7 @@ class UltraNestFit(object):
         :data:`DEFAULT_PARAM_BOUNDS`.
     param_names : tuple of str
         Outer parameter names. Default ``("gamma", "log10_rmax", "m")``.
-    xmax_model : {"epos", "sibyll", "qgsjet"} or None
+    xmax_model : {"epos", "sibyll", "qgsjet", "epos-lhcr", "sibyll23e", "sibyll-star"} or None
         Forwarded to :class:`UHECROptimizer`.
     Emin : float
         Energy cut for the chi² sum.
@@ -1266,6 +1266,8 @@ class UltraNestFractionsFit(object):
         # inside _create_interpolators for the per-species mean_lnA/var_lnA).
         arr_mlnA_K = np.nan_to_num(mean_lnA_K)
         arr_vlnA_K = np.nan_to_num(var_lnA_K)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            arr_fp_K = np.nan_to_num(J_K[:, lnA == 0.0].sum(axis=1) / total_K)
 
         # ----- Per-walker ΔE and xmax_shift -----
         deltaE_K = np.asarray(theta_batch[:, 3], dtype=float)
@@ -1289,6 +1291,10 @@ class UltraNestFractionsFit(object):
             bs["egrid_xmax_data"][None, :] * (1.0 - deltaE_K[:, None]),
             bs["egrid_xmax_model"], arr_vlnA_K,
         )
+        fp_at_xmax_K = _batched_interp1d(
+            bs["egrid_xmax_data"][None, :] * (1.0 - deltaE_K[:, None]),
+            bs["egrid_xmax_model"], arr_fp_K,
+        )
 
         # ----- Vectorized XmaxModel application -----
         # XmaxSimple.get_mean_Xmax / get_var_Xmax are polynomial in
@@ -1296,9 +1302,9 @@ class UltraNestFractionsFit(object):
         egrid_xmax_data_K = np.broadcast_to(
             bs["egrid_xmax_data"], (K, bs["egrid_xmax_data"].size)
         )
-        res_xmax_K = bs["XmaxModel"].get_mean_Xmax(mlnA_at_xmax_K, egrid_xmax_data_K)
+        res_xmax_K = bs["XmaxModel"].get_mean_Xmax(mlnA_at_xmax_K, egrid_xmax_data_K, fp_at_xmax_K)
         var_xmax_K, _ = bs["XmaxModel"].get_var_Xmax(
-            mlnA_at_xmax_K, vlnA_at_xmax_K, egrid_xmax_data_K
+            mlnA_at_xmax_K, vlnA_at_xmax_K, egrid_xmax_data_K, fp_at_xmax_K
         )
         res_sigma_K = np.sqrt(np.clip(var_xmax_K, 0.0, None))
 

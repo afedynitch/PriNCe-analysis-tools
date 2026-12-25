@@ -386,20 +386,6 @@ def plot_bestfit_spectrum(fit, theta=None, savepath=None, ax=None,
 # ---------------------------------------------------------------------------
 # Best-fit Xmax — reference curves + error boxes (evaluate.ipynb style)
 # ---------------------------------------------------------------------------
-def _build_xmax_model(name):
-    from .xmax import XmaxSimple
-    name = (name or "epos").lower()
-    if name == "epos":
-        return XmaxSimple(model=XmaxSimple.EPOSLHC)
-    if name == "sibyll":
-        return XmaxSimple(model=XmaxSimple.Sibyll23)
-    if name == "qgsjet":
-        return XmaxSimple(model=XmaxSimple.QGSJetII04)
-    if name == "fluka":
-        return XmaxSimple(model=XmaxSimple.FLUKA)
-    raise ValueError("Unknown Xmax model: {!r}".format(name))
-
-
 def _xmax_panel(fit, theta, kind, savepath, ax, figsize, data_label,
                  n_band, band_seed):
     """Shared engine for ``plot_bestfit_xmax`` / ``plot_bestfit_xrms``.
@@ -410,6 +396,8 @@ def _xmax_panel(fit, theta, kind, savepath, ax, figsize, data_label,
     """
     import matplotlib.pyplot as plt
 
+    from .xmax import xmax_model
+
     if theta is None:
         theta = fit.best_fit_theta()
     combined, deltaE, xshift, _norms, _minres, _opt = _combined_result(fit, theta)
@@ -417,16 +405,20 @@ def _xmax_panel(fit, theta, kind, savepath, ax, figsize, data_label,
         float(_minres.values["auger_dxmax"])
         if (_minres is not None and "auger_dxmax" in _minres.parameters) else 0.0
     )
-    model = _build_xmax_model(fit.xmax_model)
+    model = xmax_model((fit.xmax_model or "epos").lower())
 
     def curve_for(combined_i, deltaE_i, dxmax_i=0.0):
         # auger_dxmax shifts ⟨Xmax⟩ only — σ(Xmax) is untouched.
         nuclei = [el for el in combined_i.known_species if el >= 100]
         egrid, mean_lnA, var_lnA = combined_i.get_lnA(nuclei)
+        nucleons = [el for el in nuclei if el in (2212, 2112)]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            f_p = (combined_i.get_solution_group(nucleons, epow=0, egrid=egrid)[1]
+                   / combined_i.get_solution_group(nuclei, epow=0, egrid=egrid)[1])
         e_shift = egrid * (1.0 + deltaE_i)
         if kind == "mean":
-            return e_shift, model.get_mean_Xmax(mean_lnA, e_shift) + dxmax_i
-        var, _ = model.get_var_Xmax(mean_lnA, var_lnA, e_shift)
+            return e_shift, model.get_mean_Xmax(mean_lnA, e_shift, f_p) + dxmax_i
+        var, _ = model.get_var_Xmax(mean_lnA, var_lnA, e_shift, f_p)
         return e_shift, np.sqrt(var)
 
     e_map, y_map = curve_for(combined, deltaE, dxmax)
@@ -439,9 +431,9 @@ def _xmax_panel(fit, theta, kind, savepath, ax, figsize, data_label,
     # Single-mass reference curves on the MAP energy grid
     for A, color, name in _XMAX_REFS:
         if kind == "mean":
-            ref = model.get_mean_Xmax(np.log(A), e_map)
+            ref = model.get_mean_Xmax(np.log(A), e_map, float(A == 1))
         else:
-            v, _ = model.get_var_Xmax(np.log(A), 0.0, e_map)
+            v, _ = model.get_var_Xmax(np.log(A), 0.0, e_map, float(A == 1))
             ref = np.sqrt(v)
         ax.semilogx(e_map, ref, color=color)
         idx = _find_nearest(e_map, 1e11)

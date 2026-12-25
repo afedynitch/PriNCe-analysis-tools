@@ -58,7 +58,7 @@ def parse_args(argv=None):
     )
     p.add_argument(
         "--xmax-model",
-        choices=("epos", "sibyll", "qgsjet"),
+        choices=("epos", "sibyll", "qgsjet", "epos-lhcr", "sibyll23e", "sibyll-star"),
         default="sibyll",
         help="Hadronic interaction model for Xmax/RMS.",
     )

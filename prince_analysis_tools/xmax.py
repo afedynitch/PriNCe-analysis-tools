@@ -263,8 +263,8 @@ class XmaxSimple(object):
         else:
             self.model = model
 
-    def get_mean_Xmax(self, mean_lnA, E):
-        """Returns the mean X_max at energy E for mass number A"""
+    def get_mean_Xmax(self, mean_lnA, E, f_p=None):
+        """Returns the mean X_max at energy E for mass number A (``f_p`` is not used)"""
         m = self.model
 
         # following ref eq. (2.1)
@@ -295,8 +295,8 @@ class XmaxSimple(object):
         # following ref eq. (2.7)
         return mean_sigma2_sh + fE**2 * sigma2_lnA, mean_sigma2_sh
 
-    def get_var_Xmax(self, mean_lnA, var_lnA, E):
-        """Returns the squared standard deviation of X_max at energy E for mass number A"""
+    def get_var_Xmax(self, mean_lnA, var_lnA, E, f_p=None):
+        """Returns the squared standard deviation of X_max at energy E for mass number A (``f_p`` is not used)"""
         m = self.model
 
         # following ref eq. (2.5)
@@ -322,6 +322,88 @@ class XmaxSimple(object):
 
         # following ref eq. (2.7)
         return mean_var_sh + fE**2 * var_lnA, mean_var_sh
+
+
+class XmaxSplit(object):
+    """⟨Xmax⟩ and σ²(Xmax) with separate protons, for protons and nuclei at lg(E/eV) = 17-20.
+
+    With y = ln A and eps = log10(E / 1e10 GeV)::
+
+        A = 1:  mean = c0 + c1 eps + c2 eps²                        var = s0 + s1 eps + s2 eps²
+        A > 1:  mean = m0 + m1 eps + m2 eps² + (m3 + m4 eps) y
+                var  = n0 + n1 eps + n2 eps² + (n3 + n4 eps) y + (n5 + n6 eps) y²
+
+    Derivation, simulation and accuracy: docs/xmax_split.md.
+
+    Parameters
+    ----------
+    model : dict
+        ``{"p_mean": c, "p_var": s, "A_mean": m, "A_var": n}``, e.g. ``XmaxSplit.EPOSLHCR``.
+    """
+
+    EPOSLHCR = {
+        "p_mean": [828.236, 56.6838, 0.307786],
+        "p_var": [3976.94, -280.258, 311.374],
+        "A_mean": [830.644, 51.1166, -2.06987, -24.6701, 1.90427],
+        "A_var": [3222.7, -684.191, -1.21781, -1215.89, 296.818, 134.169, -35.5069],
+    }
+    Sibyll23e = {
+        "p_mean": [819.174, 59.5246, 0.238916],
+        "p_var": [3968.73, -318.839, 164.054],
+        "A_mean": [820.42, 57.3306, -0.702645, -26.2727, 0.534184],
+        "A_var": [3103.57, -486.796, 16.9954, -1010.74, 147.147, 88.3453, -10.2326],
+    }
+    SibyllStar = {
+        "p_mean": [814.436, 57.408, -0.0637601],
+        "p_var": [3875.73, -336.933, 177.88],
+        "A_mean": [816.092, 55.8692, -0.927925, -25.2805, 0.829598],
+        "A_var": [3171.38, -363.644, 20.2747, -1082.62, 53.5645, 102.626, 5.60265],
+    }
+    E0 = 1e10  # GeV
+
+    def __init__(self, model):
+        self.model = model
+
+    def _coefficients(self, E):
+        """Proton mean and variance, coefficients of y^k of the mean and of the variance of nuclei."""
+        e = np.log10(np.asarray(E) / self.E0)
+        m, n = self.model["A_mean"], self.model["A_var"]
+        return (
+            np.polyval(self.model["p_mean"][::-1], e),
+            np.polyval(self.model["p_var"][::-1], e),
+            (m[0] + m[1] * e + m[2] * e**2, m[3] + m[4] * e),
+            (n[0] + n[1] * e + n[2] * e**2, n[3] + n[4] * e, n[5] + n[6] * e),
+        )
+
+    def get_mean_Xmax(self, mean_lnA, E, f_p):
+        """⟨Xmax⟩ of a mixture with mean ``mean_lnA`` (all particles) and number fraction ``f_p`` of A = 1."""
+        mu_p, _, (a, b), _ = self._coefficients(E)
+        return f_p * mu_p + (1 - f_p) * a + b * mean_lnA
+
+    def get_var_Xmax(self, mean_lnA, var_lnA, E, f_p):
+        """(σ²(Xmax) of the mixture, its shower-to-shower part ⟨σ²⟩)."""
+        mu_p, var_p, (a, b), (c0, c1, c2) = self._coefficients(E)
+        lnA2 = var_lnA + mean_lnA**2
+        shower = f_p * var_p + (1 - f_p) * c0 + c1 * mean_lnA + c2 * lnA2
+        mean2 = f_p * mu_p**2 + (1 - f_p) * a**2 + 2 * a * b * mean_lnA + b**2 * lnA2
+        return shower + mean2 - self.get_mean_Xmax(mean_lnA, E, f_p) ** 2, shower
+
+
+def xmax_model(name):
+    """Xmax model object for an ``xmax_model`` string of the fit classes."""
+    models = {
+        "epos": (XmaxSimple, "EPOSLHC"),
+        "qgsjet": (XmaxSimple, "QGSJetII04"),
+        "sibyll": (XmaxSimple, "Sibyll23"),
+        "fluka": (XmaxSimple, "FLUKA"),
+        "epos-lhcr": (XmaxSplit, "EPOSLHCR"),
+        "sibyll23e": (XmaxSplit, "Sibyll23e"),
+        "sibyll-star": (XmaxSplit, "SibyllStar"),
+    }
+    if name not in models:
+        raise ValueError("Unsupported xmax_model={!r}; choose {}".format(name, "/".join(models)))
+    cls, params = models[name]
+    return cls(model=getattr(cls, params))
 
 
 class XmaxGumble(object):

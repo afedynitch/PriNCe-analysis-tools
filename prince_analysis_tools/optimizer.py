@@ -38,7 +38,7 @@ class UHECROptimizer(object):
             Energy threshold (GeV) below which bins are excluded from χ².
         norms : ndarray, optional
             Initial per-species norms.
-        xmax_model : {"epos", "sibyll", "qgsjet", "fluka", "epos-lhcr", "sibyll23e", "sibyll-star"} or None
+        xmax_model : {"epos", "sibyll", "qgsjet", "fluka", "epos-lhcr", "sibyll23e", "sibyll-star", "sibyll-2star"} or None
             Hadronic-interaction model for the Xmax conversion. The
             ``"fluka"`` option selects ``XmaxSimple.FLUKA`` — the
             XmaxSimple-form fit to Anatoli's per-species FLUKA shower
@@ -48,9 +48,10 @@ class UHECROptimizer(object):
             using it together with ``apply_auger_xmax_shift=True`` will
             raise (FLUKA-Xmax already absorbs the bulk of the Auger
             ΔXmax(Sibyll) shift, so an additional prior on top would
-            double-count). ``"epos-lhcr"``, ``"sibyll23e"`` and
-            ``"sibyll-star"`` select :class:`xmax.XmaxSplit`; no ΔXmax
-            prior is defined for them either.
+            double-count). ``"epos-lhcr"``, ``"sibyll23e"``,
+            ``"sibyll-star"`` and ``"sibyll-2star"`` select
+            :class:`xmax.XmaxSplit`; no ΔXmax prior is defined for
+            them either.
         use_corr : bool
             **Opt-in correlation-aware spectrum χ².** When True and
             ``spectrum["corr"]`` is present, the spectrum χ² becomes

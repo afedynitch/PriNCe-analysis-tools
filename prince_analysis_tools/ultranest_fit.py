@@ -82,7 +82,7 @@ class UltraNestFit(object):
         :data:`DEFAULT_PARAM_BOUNDS`.
     param_names : tuple of str
         Outer parameter names. Default ``("gamma", "log10_rmax", "m")``.
-    xmax_model : {"epos", "sibyll", "qgsjet", "epos-lhcr", "sibyll23e", "sibyll-star"} or None
+    xmax_model : {"epos", "sibyll", "qgsjet", "epos-lhcr", "sibyll23e", "sibyll-star", "sibyll-2star"} or None
         Forwarded to :class:`UHECROptimizer`.
     Emin : float
         Energy cut for the chi² sum.

@@ -359,6 +359,13 @@ class XmaxSplit(object):
         "A_mean": [816.092, 55.8692, -0.927925, -25.2805, 0.829598],
         "A_var": [3171.38, -363.644, 20.2747, -1082.62, 53.5645, 102.626, 5.60265],
     }
+    # Preliminary model version
+    Sibyll2Star = {
+        "p_mean": [831.744, 60.8876, -0.0651029],
+        "p_var": [4117.9, -393.609, 142.716],
+        "A_mean": [832.954, 57.948, -1.22196, -27.304, 1.24328],
+        "A_var": [3183.19, -480.309, 3.63548, -1063.82, 124.488, 98.833, -4.45181],
+    }
     E0 = 1e10  # GeV
 
     def __init__(self, model):
@@ -399,6 +406,7 @@ def xmax_model(name):
         "epos-lhcr": (XmaxSplit, "EPOSLHCR"),
         "sibyll23e": (XmaxSplit, "Sibyll23e"),
         "sibyll-star": (XmaxSplit, "SibyllStar"),
+        "sibyll-2star": (XmaxSplit, "Sibyll2Star"),
     }
     if name not in models:
         raise ValueError("Unsupported xmax_model={!r}; choose {}".format(name, "/".join(models)))

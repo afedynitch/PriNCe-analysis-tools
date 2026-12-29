@@ -9,7 +9,7 @@ F = np.array([0.3, 0.25, 0.05, 0.2, 0.1, 0.1])
 E = np.logspace(8, 11, 7)
 
 
-@pytest.mark.parametrize("name", ["epos-lhcr", "sibyll23e", "sibyll-star"])
+@pytest.mark.parametrize("name", ["epos-lhcr", "sibyll23e", "sibyll-star", "sibyll-2star"])
 def test_mixture(name):
     m, y = xmax_model(name), np.log(A)
     mu = np.array([m.get_mean_Xmax(t, E, float(t == 0)) for t in y])
